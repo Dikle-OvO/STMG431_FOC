@@ -99,32 +99,12 @@ int main(void)
   MX_USART1_UART_Init();
   MX_I2C1_Init();
   /* USER CODE BEGIN 2 */
-  HAL_TIM_PWM_Start(&htim3, TIM_CHANNEL_1);
-  HAL_TIM_PWM_Start(&htim3, TIM_CHANNEL_2);
-  HAL_TIM_PWM_Start(&htim3, TIM_CHANNEL_3);
-
-  __HAL_TIM_SET_COMPARE(&htim3, TIM_CHANNEL_1,0);
-  __HAL_TIM_SET_COMPARE(&htim3, TIM_CHANNEL_2,0);
-  __HAL_TIM_SET_COMPARE(&htim3, TIM_CHANNEL_3,0);
-
-  HAL_StatusTypeDef device_status;
-  // HAL_I2C_IsDeviceReady 的地址参数需要左移一位 (7-bit address -> 8-bit R/W format)
-  device_status = HAL_I2C_IsDeviceReady(&hi2c1, (AS5600_DEVICE_ADDRESS << 1), 2, 100);
-
-  if (device_status == HAL_OK)
-  {
-    HAL_UART_Transmit_DMA(&huart1,"AS5600 Ready.\r\n",sizeof("AS5600 Ready.\r\n"));
+  // 三个输入保持低电平。全低不等价于驱动板的高阻态。
+  if (HAL_TIM_PWM_Start(&htim3, TIM_CHANNEL_1) != HAL_OK ||
+      HAL_TIM_PWM_Start(&htim3, TIM_CHANNEL_2) != HAL_OK ||
+      HAL_TIM_PWM_Start(&htim3, TIM_CHANNEL_3) != HAL_OK) {
+    Error_Handler();
   }
-  else
-  {
-    HAL_UART_Transmit_DMA(&huart1,"AS5600 Not Found.\r\n",sizeof("AS5600 Not Found.\r\n"));
-  }
-  // HAL_Delay(1);
-  while (HAL_UART_GetState(&huart1) == HAL_UART_STATE_BUSY_TX);
-  HAL_UART_Transmit_DMA(&huart1,"App Start\r\n",sizeof("App Start\r\n"));
-
-
-
   /* USER CODE END 2 */
 
   /* Init scheduler */

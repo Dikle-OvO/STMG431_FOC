@@ -87,8 +87,8 @@ const osThreadAttr_t CommandTasks_attributes = {
 osThreadId_t FOCTaskHandle;
 const osThreadAttr_t FOCTask_attributes = {
   .name = "FOCTask",
-  .priority = (osPriority_t) osPriorityNormal,
-  .stack_size = 128 * 4
+  .priority = (osPriority_t) osPriorityAboveNormal1,
+  .stack_size = 512 * 4
 };
 /* Definitions for LEDQueue */
 osMessageQueueId_t LEDQueueHandle;
@@ -103,7 +103,6 @@ const osMessageQueueAttr_t CommandQueue_attributes = {
 
 /* Private function prototypes -----------------------------------------------*/
 /* USER CODE BEGIN FunctionPrototypes */
-void vTestTask(void *pvParameters);
 /* USER CODE END FunctionPrototypes */
 
 void StartDefaultTask(void *argument);
@@ -161,10 +160,12 @@ void MX_FREERTOS_Init(void) {
   CommandTasksHandle = osThreadNew(CommandStartTask, NULL, &CommandTasks_attributes);
 
   /* creation of FOCTask */
-  // FOCTaskHandle = osThreadNew(FOCStartTask, NULL, &FOCTask_attributes);
+  FOCTaskHandle = osThreadNew(FOCStartTask, NULL, &FOCTask_attributes);
 
   /* USER CODE BEGIN RTOS_THREADS */
-  /* add threads, ... */
+  // 启动调度器前确认控制任务和命令通道均已创建，避免分配失败后带故障运行。
+  if (!FOCTaskHandle || !CommandTasksHandle || !CommandQueueHandle ||
+      !defaultTaskHandle || !LEDTaskHandle || !KeyTaskHandle || !LEDQueueHandle) Error_Handler();
   /* USER CODE END RTOS_THREADS */
 
   /* USER CODE BEGIN RTOS_EVENTS */

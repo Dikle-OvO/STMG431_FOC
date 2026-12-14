@@ -174,14 +174,16 @@ void HAL_UART_MspDeInit(UART_HandleTypeDef* uartHandle)
 
 /* USER CODE BEGIN 1 */
 uint8_t rxData;
+/** @brief 命令队列创建后，启动 USART1 单字节中断接收。 */
 void UART1_Receive_Start(void) {
   HAL_UART_Receive_IT(&huart1, &rxData, 1);
 }
 
+/** @brief 将收到的字节交给命令任务并重新挂接接收，中断内不等待串口发送。 */
 void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart) {
   if (huart->Instance == USART1) {
+    // 中断上下文中队列等待时间必须为 0，队列满时本字节会丢失。
     osMessageQueuePut(CommandQueueHandle, &rxData, 0, 0);
-    HAL_UART_Transmit(&huart1,&rxData,1,100);
     HAL_UART_Receive_IT(&huart1, &rxData, 1);
   }
 }

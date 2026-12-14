@@ -1,14 +1,10 @@
-//
-// Created by huangjungang on 2025/11/11.
-//
+#pragma once
+#include <stdint.h>
 
-#ifndef FOC_TEST_AS5600_H
-#define FOC_TEST_AS5600_H
-
-// 定义 AS5600 的 I2C 地址和寄存器地址
-#define AS5600_DEVICE_ADDRESS   0x36   // 7-bit I2C address
-#define AS5600_ANGLE_REGISTER   0x0E   // 角度寄存器 (高位)
-
-float AS5600_Read(void);
-
-#endif //FOC_TEST_AS5600_H
+typedef enum { SENSOR_OK, SENSOR_BUS, SENSOR_MISSING, SENSOR_WEAK, SENSOR_STRONG } SensorStatus;
+/**
+ * @brief 检查 I2C 通信和磁场状态，再读取单圈机械角。
+ * @param[out] raw 仅在返回 SENSOR_OK 时写入 0 到 4095 的原始计数。
+ * @return 传感器状态。错误时调用方应停止换相并丢弃旧读数。
+ */
+SensorStatus AS5600_Read(uint16_t *raw);
