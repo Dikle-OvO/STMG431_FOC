@@ -31,13 +31,15 @@ extern "C" {
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
-#include "cmsis_os2.h"
+#include "FreeRTOS.h"
+#include "task.h"
+#include "queue.h"
 /* USER CODE END Includes */
 
 /* Exported types ------------------------------------------------------------*/
 /* USER CODE BEGIN ET */
-extern osMessageQueueId_t LEDQueueHandle;
-extern osMessageQueueId_t CommandQueueHandle;
+extern QueueHandle_t LEDQueueHandle;
+extern QueueHandle_t CommandQueueHandle;
 extern TIM_HandleTypeDef htim3;
 extern UART_HandleTypeDef huart1;
 /* USER CODE END ET */

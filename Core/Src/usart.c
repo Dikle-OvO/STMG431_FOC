@@ -182,8 +182,10 @@ void UART1_Receive_Start(void) {
 /** @brief 将收到的字节交给命令任务并重新挂接接收，中断内不等待串口发送。 */
 void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart) {
   if (huart->Instance == USART1) {
-    // 中断上下文中队列等待时间必须为 0，队列满时本字节会丢失。
-    osMessageQueuePut(CommandQueueHandle, &rxData, 0, 0);
+    // 中断上下文中不能阻塞，队列满时本字节会丢失；唤醒的高优先级任务立即让位。
+    BaseType_t woken = pdFALSE;
+    xQueueSendFromISR(CommandQueueHandle, &rxData, &woken);
+    portYIELD_FROM_ISR(woken);
     HAL_UART_Receive_IT(&huart1, &rxData, 1);
   }
 }

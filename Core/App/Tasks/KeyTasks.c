@@ -4,11 +4,12 @@
 
 #include <sys/types.h>
 
-#include "cmsis_os2.h"
+#include "FreeRTOS.h"
+#include "task.h"
+#include "queue.h"
 #include "stdlib.h"
 #include "Types/LEDTypes.h"
 #include "main.h"
-#include "FreeRTOS.h"
 
 #define IS_KEY_PRESSED() (HAL_GPIO_ReadPin(Key_GPIO_Port, Key_Pin))
 
@@ -35,14 +36,14 @@ void StartKeyTask(void *argument) {
     LEDState state = LEDState_off;
     for (;;) {
         // 10 ms 采样一次，使按键去抖有固定时间尺度，同时让出 CPU。
-        osDelay(10);
+        vTaskDelay(10);
         if (isKeyClicked()) {
             state = !state;
             LEDMesg *msg = pvPortMalloc(sizeof(LEDMesg));
             if (!msg) continue;
             msg->color = LEDColor_Blue;
             msg->state = state;
-            osMessageQueuePut(LEDQueueHandle,&msg,0,osWaitForever);
+            xQueueSend(LEDQueueHandle, &msg, portMAX_DELAY);
         }
 
     }

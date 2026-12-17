@@ -1,6 +1,7 @@
-#include "cmsis_os2.h"
-#include "main.h"
 #include "FreeRTOS.h"
+#include "task.h"
+#include "queue.h"
+#include "main.h"
 #include "Types/LEDTypes.h"
 //
 // Created by huangjungang on 2025/12/30.
@@ -22,8 +23,7 @@ void StartLEDTask(void *argument) {
 
     for (;;) {
         LEDMesg *mesg;
-        osMessageQueueGet(LEDQueueHandle,&mesg,0,osWaitForever);
-        if (mesg == NULL) {
+        if (xQueueReceive(LEDQueueHandle, &mesg, portMAX_DELAY) != pdPASS) {
             return;
         }
 

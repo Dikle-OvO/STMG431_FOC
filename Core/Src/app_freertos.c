@@ -20,8 +20,8 @@
 /* Includes ------------------------------------------------------------------*/
 #include "FreeRTOS.h"
 #include "task.h"
+#include "queue.h"
 #include "main.h"
-#include "cmsis_os.h"
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
@@ -55,51 +55,26 @@ extern UART_HandleTypeDef huart1;
 
 
 /* USER CODE END Variables */
+/* 优先级保持原 CMSIS 版次序：FOCTask > CommandTasks > 其余任务 > 定时器任务。 */
+enum {
+  PriorityNormal = tskIDLE_PRIORITY + 3,      /* defaultTask、KeyTask、LEDTask */
+  PriorityAboveNormal = tskIDLE_PRIORITY + 4, /* CommandTasks */
+  PriorityHighest = tskIDLE_PRIORITY + 5,     /* FOCTask */
+};
 /* Definitions for defaultTask */
-osThreadId_t defaultTaskHandle;
-const osThreadAttr_t defaultTask_attributes = {
-  .name = "defaultTask",
-  .priority = (osPriority_t) osPriorityNormal,
-  .stack_size = 128 * 4
-};
+TaskHandle_t defaultTaskHandle;
 /* Definitions for KeyTask */
-osThreadId_t KeyTaskHandle;
-const osThreadAttr_t KeyTask_attributes = {
-  .name = "KeyTask",
-  .priority = (osPriority_t) osPriorityNormal,
-  .stack_size = 128 * 4
-};
+TaskHandle_t KeyTaskHandle;
 /* Definitions for LEDTask */
-osThreadId_t LEDTaskHandle;
-const osThreadAttr_t LEDTask_attributes = {
-  .name = "LEDTask",
-  .priority = (osPriority_t) osPriorityNormal,
-  .stack_size = 128 * 4
-};
+TaskHandle_t LEDTaskHandle;
 /* Definitions for CommandTasks */
-osThreadId_t CommandTasksHandle;
-const osThreadAttr_t CommandTasks_attributes = {
-  .name = "CommandTasks",
-  .priority = (osPriority_t) osPriorityAboveNormal,
-  .stack_size = 128 * 4
-};
+TaskHandle_t CommandTasksHandle;
 /* Definitions for FOCTask */
-osThreadId_t FOCTaskHandle;
-const osThreadAttr_t FOCTask_attributes = {
-  .name = "FOCTask",
-  .priority = (osPriority_t) osPriorityAboveNormal1,
-  .stack_size = 512 * 4
-};
+TaskHandle_t FOCTaskHandle;
 /* Definitions for LEDQueue */
-osMessageQueueId_t LEDQueueHandle;
-const osMessageQueueAttr_t LEDQueue_attributes = {
-  .name = "LEDQueue"
-};
+QueueHandle_t LEDQueueHandle;
 /* Definitions for CommandQueue */
-osMessageQueueId_t CommandQueueHandle;
-const osMessageQueueAttr_t CommandQueue_attributes = {
-  .name = "CommandQueue"
-};
+QueueHandle_t CommandQueueHandle;
 
 /* Private function prototypes -----------------------------------------------*/
 /* USER CODE BEGIN FunctionPrototypes */
@@ -137,30 +112,30 @@ void MX_FREERTOS_Init(void) {
 
   /* Create the queue(s) */
   /* creation of LEDQueue */
-  LEDQueueHandle = osMessageQueueNew (16, sizeof(LEDMesg *), &LEDQueue_attributes);
+  LEDQueueHandle = xQueueCreate(16, sizeof(LEDMesg *));
 
   /* creation of CommandQueue */
-  CommandQueueHandle = osMessageQueueNew (32, sizeof(uint8_t), &CommandQueue_attributes);
+  CommandQueueHandle = xQueueCreate(32, sizeof(uint8_t));
 
   /* USER CODE BEGIN RTOS_QUEUES */
   /* add queues, ... */
   /* USER CODE END RTOS_QUEUES */
 
-  /* Create the thread(s) */
+  /* Create the thread(s), 栈深单位为字（4 字节）。失败时句柄保持 NULL，由下方统一检查。 */
   /* creation of defaultTask */
-  defaultTaskHandle = osThreadNew(StartDefaultTask, NULL, &defaultTask_attributes);
+  xTaskCreate(StartDefaultTask, "defaultTask", 128, NULL, PriorityNormal, &defaultTaskHandle);
 
   /* creation of KeyTask */
-  KeyTaskHandle = osThreadNew(StartKeyTask, NULL, &KeyTask_attributes);
+  xTaskCreate(StartKeyTask, "KeyTask", 128, NULL, PriorityNormal, &KeyTaskHandle);
 
   /* creation of LEDTask */
-  LEDTaskHandle = osThreadNew(StartLEDTask, NULL, &LEDTask_attributes);
+  xTaskCreate(StartLEDTask, "LEDTask", 128, NULL, PriorityNormal, &LEDTaskHandle);
 
   /* creation of CommandTasks */
-  CommandTasksHandle = osThreadNew(CommandStartTask, NULL, &CommandTasks_attributes);
+  xTaskCreate(CommandStartTask, "CommandTasks", 128, NULL, PriorityAboveNormal, &CommandTasksHandle);
 
   /* creation of FOCTask */
-  FOCTaskHandle = osThreadNew(FOCStartTask, NULL, &FOCTask_attributes);
+  xTaskCreate(FOCStartTask, "FOCTask", 512, NULL, PriorityHighest, &FOCTaskHandle);
 
   /* USER CODE BEGIN RTOS_THREADS */
   // 启动调度器前确认控制任务和命令通道均已创建，避免分配失败后带故障运行。
@@ -187,7 +162,7 @@ void StartDefaultTask(void *argument)
   /* Infinite loop */
   for(;;)
   {
-      osDelay(1000);
+      vTaskDelay(1000);
   }
   /* USER CODE END StartDefaultTask */
 }

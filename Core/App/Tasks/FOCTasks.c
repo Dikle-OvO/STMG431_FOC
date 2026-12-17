@@ -22,6 +22,16 @@ static Alignment motor;
 static char log_line[160];
 static const char *const status_text[] = {"OK", "I2C", "NO_MAG", "WEAK", "STRONG"};
 
+/** @brief 睡到绝对 tick 时刻。目标已到或已过时不睡并返回 0，正常睡眠后返回 1。 */
+static int delay_until(uint32_t ticks)
+{
+    uint32_t now = xTaskGetTickCount();
+    int32_t remaining = (int32_t)(ticks - now);
+    if (remaining <= 0) return 0;
+    vTaskDelayUntil(&now, (uint32_t)remaining);
+    return 1;
+}
+
 /** @brief 发送 snprintf 产生的 n 字节日志。调用前须确认上次 DMA 已结束。 */
 static void send_line(int n)
 {
@@ -52,13 +62,14 @@ static void write_pwm(Duty duty)
 static const char *sweep(uint16_t marks[3])
 {
     // 0.5 s 对齐，正转一个电周期，保持 0.3 s，反转复位，保持 0.3 s。
-    uint32_t start = osKernelGetTickCount(), next = start;
+    uint32_t start = xTaskGetTickCount(), next = start;
     for (int i = 0; i <= 1550; ++i) {
         uint16_t raw;
         SensorStatus status = AS5600_Read(&raw);
         if (status != SENSOR_OK) return status_text[status];
-        if (osThreadFlagsGet() & CMD_STOP) return "ABORT";
-        if (osKernelGetTickCount()-start > 2u*(uint32_t)i+4u) return "TIMING";
+        // 读取并清除通知值，试验期间收到的其他命令同样会在结束时丢弃。
+        if (ulTaskNotifyValueClear(NULL, CMD_ALL) & CMD_STOP) return "ABORT";
+        if (xTaskGetTickCount()-start > 2u*(uint32_t)i+4u) return "TIMING";
         // 等转子在保持电压下稳定再取样，提前撤压会使齿槽转矩改变读数。
         if (i == 250) marks[0] = raw;
         if (i == 900) marks[1] = raw;
@@ -75,7 +86,7 @@ static const char *sweep(uint16_t marks[3])
         float ud = (ALIGN_MV * 0.001f) * (i < 100 ? i*0.01f : 1.0f);
         write_pwm(phase_duty(ud, 0, TAU_F * step / 500.0f, BUS_MV*0.001f));
         next += 2;
-        if (osDelayUntil(next) != osOK) return "TIMING";
+        if (!delay_until(next)) return "TIMING";
     }
     return NULL;
 }
@@ -90,15 +101,15 @@ static const char *trial(uint32_t cmd)
     Encoder enc = {0};
     float integral = 0.0f;
     int travel = 0;
-    uint32_t next = osKernelGetTickCount();
+    uint32_t next = xTaskGetTickCount();
     for (int i = 0; i < 1000; i++) {
         uint16_t raw;
         SensorStatus status = AS5600_Read(&raw);
         if (status != SENSOR_OK) return status_text[status];
-        if (osThreadFlagsGet() & CMD_STOP) return "ABORT";
+        if (ulTaskNotifyValueClear(NULL, CMD_ALL) & CMD_STOP) return "ABORT";
         // update_speed 会覆盖上次读数，所以先累加位移。位移和速度都换到电机正方向。
         if (enc.valid) travel += motor.dir * count_delta(raw, enc.last);
-        update_speed(&enc, raw, osKernelGetTickCount());
+        update_speed(&enc, raw, xTaskGetTickCount());
         float speed = motor.dir * enc.speed;
         float position = travel * (TAU_F/4096);
         // 速度单位为 rad/s，位移单位为机械弧度。位置试验的活动范围更小。
@@ -120,7 +131,7 @@ static const char *trial(uint32_t cmd)
         }
         // 使用绝对唤醒时刻，避免把计算耗时累加到每个周期。
         next += 2;
-        if (osDelayUntil(next) != osOK) return "TIMING";
+        if (!delay_until(next)) return "TIMING";
     }
     return NULL;
 }
@@ -130,10 +141,10 @@ static void run_trial(uint32_t cmd)
 {
     const char *reason = calibrated ? trial(cmd) : "NEED_CAL";
     write_pwm((Duty){0});
-    osThreadFlagsClear(CMD_ALL);
+    ulTaskNotifyValueClear(NULL, CMD_ALL);
     if (reason) calibrated = false;
     // 末帧可能还在传输。先停 PWM 再等待串口空闲。
-    for (int i = 0; i < 12 && huart1.gState != HAL_UART_STATE_READY; i++) osDelay(1);
+    for (int i = 0; i < 12 && huart1.gState != HAL_UART_STATE_READY; i++) vTaskDelay(1);
     if (huart1.gState == HAL_UART_STATE_READY)
         send_line(snprintf(log_line, sizeof log_line, "STOP %s\r\n", reason ? reason : "DONE"));
 }
@@ -148,7 +159,7 @@ static void calibrate(void)
     uint16_t marks[3] = {0};
     const char *error = sweep(marks);
     write_pwm((Duty){0});
-    osThreadFlagsClear(CMD_ALL); // 丢弃扫描期间的重复请求
+    ulTaskNotifyValueClear(NULL, CMD_ALL); // 丢弃扫描期间的重复请求
     if (!error) {
         calibrated = estimate_alignment(marks[0], marks[1], marks[2], &motor);
         if (!calibrated || motor.pairs != MOTOR_PAIRS) {
@@ -156,7 +167,7 @@ static void calibrate(void)
             error = "TRAVEL";
         }
     }
-    for (int i = 0; i < 12 && huart1.gState != HAL_UART_STATE_READY; i++) osDelay(1);
+    for (int i = 0; i < 12 && huart1.gState != HAL_UART_STATE_READY; i++) vTaskDelay(1);
     if (huart1.gState != HAL_UART_STATE_READY) return;
     if (error) {
         send_line(snprintf(log_line,sizeof log_line,"CAL FAIL %s marks=%u,%u,%u\r\n",
@@ -177,11 +188,11 @@ void FOCStartTask(void *argument)
 {
     (void)argument;
     Encoder enc = {0};
-    uint32_t next = osKernelGetTickCount(), report = next, errors = 0;
+    uint32_t next = xTaskGetTickCount(), report = next, errors = 0;
     int32_t travel = 0;
     for (;;) {
         // 取出并清除指令。仅接受单个运动命令，停止请求与其他命令同时到达时不启动。
-        uint32_t cmd = osThreadFlagsClear(CMD_ALL);
+        uint32_t cmd = ulTaskNotifyValueClear(NULL, CMD_ALL);
         if (cmd == CMD_CAL || cmd == CMD_POS || cmd == CMD_VEL) {
 #if ALIGN_MV > 0
             if (cmd == CMD_CAL) calibrate();
@@ -190,13 +201,13 @@ void FOCStartTask(void *argument)
             calibrate();
 #endif
             // 标定和试验可能跨越数秒，不能与之前的待机样本直接差分。
-            next = report = osKernelGetTickCount();
+            next = report = xTaskGetTickCount();
             travel = 0;
             enc.valid = false;
         }
         uint16_t raw;
         SensorStatus status = AS5600_Read(&raw);
-        uint32_t now = osKernelGetTickCount();
+        uint32_t now = xTaskGetTickCount();
         if (status == SENSOR_OK) {
             // 待机显示编码器的原始方向，长时间累计时留出一次差分的空间。
             if (travel > 2000000000 || travel < -2000000000) travel = 0;
@@ -223,9 +234,9 @@ void FOCStartTask(void *argument)
             }
         }
         next += 2;
-        if (osDelayUntil(next) != osOK) {
-            osDelay(1);
-            next = osKernelGetTickCount();
+        if (!delay_until(next)) {
+            vTaskDelay(1);
+            next = xTaskGetTickCount();
         }
     }
 }
